@@ -27,7 +27,7 @@ Currently, the main tested configuration is **Shidoku (4×4)**. Generalization t
 
 ## Technologies
 
-- C++ 
+- C++
 - Qt 6 (Qt Widgets and Qt Test)
 - CMake
 - Microsoft Visual Studio 2022 / MSVC
@@ -66,7 +66,7 @@ The project currently assumes that `wsl.exe` is accessible from Windows and that
 Clone the repository:
 
 ```bash
-git clone <REPOSITORY_URL>
+git clone https://github.com/Skylethx/SudokuGroebner.git
 cd SudokuGroebner
 ```
 
