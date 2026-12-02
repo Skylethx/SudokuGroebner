@@ -18,7 +18,109 @@
 #include <QTimer>
 #include <QElapsedTimer>
 #include <QThread>
+
+#include <algorithm>
+#include <cmath>
+#include <numeric>
+#include <random>
 #include <string>
+#include <utility>
+#include <vector>
+
+namespace {
+
+Sudoku buildRandomSolvableSudoku(int size)
+{
+    const int blockSize = static_cast<int>(std::sqrt(size));
+
+    std::random_device rd;
+    std::mt19937 rng(rd());
+
+    // 1. Permutaciones aleatorias de símbolos, bandas, filas, stacks y columnas.
+    std::vector<int> symbols(size);
+    std::iota(symbols.begin(), symbols.end(), 1);
+    std::shuffle(symbols.begin(), symbols.end(), rng);
+
+    std::vector<int> rowBands(blockSize);
+    std::iota(rowBands.begin(), rowBands.end(), 0);
+    std::shuffle(rowBands.begin(), rowBands.end(), rng);
+
+    std::vector<std::vector<int>> rowsInBand(
+        blockSize, std::vector<int>(blockSize)
+        );
+    for (int b = 0; b < blockSize; ++b) {
+        std::iota(rowsInBand[b].begin(), rowsInBand[b].end(), 0);
+        std::shuffle(rowsInBand[b].begin(), rowsInBand[b].end(), rng);
+    }
+
+    std::vector<int> colStacks(blockSize);
+    std::iota(colStacks.begin(), colStacks.end(), 0);
+    std::shuffle(colStacks.begin(), colStacks.end(), rng);
+
+    std::vector<std::vector<int>> colsInStack(
+        blockSize, std::vector<int>(blockSize)
+        );
+    for (int s = 0; s < blockSize; ++s) {
+        std::iota(colsInStack[s].begin(), colsInStack[s].end(), 0);
+        std::shuffle(colsInStack[s].begin(), colsInStack[s].end(), rng);
+    }
+
+    const bool transpose = std::uniform_int_distribution<int>(0, 1)(rng) == 1;
+
+    // 2. Construir tablero completo 100% válido.
+    Sudoku board(size);
+    for (int r = 0; r < size; ++r) {
+        for (int c = 0; c < size; ++c) {
+            const int origR =
+                rowBands[r / blockSize] * blockSize + rowsInBand[r / blockSize][r % blockSize];
+            const int origC =
+                colStacks[c / blockSize] * blockSize + colsInStack[c / blockSize][c % blockSize];
+
+            const int baseDigit = (origR * blockSize + origR / blockSize + origC) % size;
+            const int value = symbols[baseDigit];
+
+            if (transpose) {
+                board.setValue(c, r, value);
+            } else {
+                board.setValue(r, c, value);
+            }
+        }
+    }
+
+    // 3. Vaciar celdas al azar dejando entre 16 y 20 incógnitas para msolve (en 9x9).
+    std::vector<std::pair<int, int>> coords;
+    coords.reserve(size * size);
+    for (int r = 0; r < size; ++r) {
+        for (int c = 0; c < size; ++c) {
+            coords.push_back({r, c});
+        }
+    }
+    std::shuffle(coords.begin(), coords.end(), rng);
+
+    const int maxAlgebraicVars = (size == 9) ? 20 : 6;
+    const int minClues = (size == 9) ? 22 : 4;
+    int currentClues = size * size;
+
+    for (const auto& [r, c] : coords) {
+        if (currentClues <= minClues) {
+            break;
+        }
+
+        const int backup = board.valueAt(r, c);
+        board.setValue(r, c, 0);
+
+        const auto prep = SudokuPreprocessor::run(board);
+        if (static_cast<int>(prep.unknownCells.size()) > maxAlgebraicVars) {
+            board.setValue(r, c, backup);
+        } else {
+            --currentClues;
+        }
+    }
+
+    return board;
+}
+
+} // namespace
 
 MainWindow::MainWindow(QWidget *parent)
     : QMainWindow(parent),
@@ -58,11 +160,13 @@ MainWindow::MainWindow(QWidget *parent)
 
     auto* buttonLayout = new QHBoxLayout();
 
+    m_solveButton = new QPushButton("Resolver");
+    m_generateButton = new QPushButton("Generar");
     m_validateButton = new QPushButton("Validar");
     m_clearButton = new QPushButton("Limpiar");
-    m_solveButton = new QPushButton("Resolver");
 
     buttonLayout->addWidget(m_solveButton);
+    buttonLayout->addWidget(m_generateButton);
     buttonLayout->addWidget(m_validateButton);
     buttonLayout->addWidget(m_clearButton);
 
@@ -112,6 +216,9 @@ MainWindow::MainWindow(QWidget *parent)
                     changeBoardSize(newSize);
                 }
             });
+
+    connect(m_generateButton, &QPushButton::clicked,
+            this, &MainWindow::generateRandomPuzzle);
 
     connect(m_msolveRunner,
             &MsolveRunner::solvingStarted,
@@ -172,6 +279,9 @@ MainWindow::MainWindow(QWidget *parent)
                 m_solutions.clear();
                 m_currentSolutionIndex = -1;
                 updateSolutionNavigation();
+
+                m_statusLabel->setText("Ready");
+                m_timeLabel->setText("msolve time: —");
             });
 
     connect(m_solveButton, &QPushButton::clicked,
@@ -491,6 +601,46 @@ MainWindow::MainWindow(QWidget *parent)
     resize(640, 720);
 }
 
+void MainWindow::generateRandomPuzzle()
+{
+    if (m_msolveRunner->isRunning()) {
+        return;
+    }
+
+    const int size = m_sudoku.size();
+    const Sudoku generated = buildRandomSolvableSudoku(size);
+
+    m_solutions.clear();
+    m_currentSolutionIndex = -1;
+    updateSolutionNavigation();
+
+    m_board->clearClues();
+    m_board->setConflicts({});
+
+    int clueCount = 0;
+    for (int r = 0; r < size; ++r) {
+        for (int c = 0; c < size; ++c) {
+            const int val = generated.valueAt(r, c);
+            m_sudoku.setValue(r, c, val);
+            if (val != 0) {
+                ++clueCount;
+            }
+        }
+    }
+
+    m_board->refresh();
+    m_board->captureClues();
+
+    const auto previewPrep = SudokuPreprocessor::run(m_sudoku);
+    m_timeLabel->setText("msolve time: —");
+    m_statusLabel->setText(
+        QString("Generated %1×%1 puzzle (%2 clues, %3 algebraic vars)")
+            .arg(size)
+            .arg(clueCount)
+            .arg(previewPrep.unknownCells.size())
+        );
+}
+
 void MainWindow::changeBoardSize(int newSize)
 {
     if (m_msolveRunner->isRunning()) {
@@ -590,6 +740,7 @@ void MainWindow::setSolverUiLocked(bool locked)
     m_sizeSelector->setEnabled(!locked);
 
     m_solveButton->setEnabled(!locked);
+    m_generateButton->setEnabled(!locked);
     m_validateButton->setEnabled(!locked);
     m_clearButton->setEnabled(!locked);
 
