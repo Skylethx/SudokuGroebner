@@ -1,4 +1,3 @@
-
 #include "MsolveExporter.h"
 
 #include "PolynomialModel.h"
@@ -6,21 +5,24 @@
 #include <fstream>
 
 MsolveExporter::MsolveExporter(const Sudoku& sudoku)
-    : m_sudoku(sudoku)
+    : m_prep(SudokuPreprocessor::run(sudoku))
+{
+}
+
+MsolveExporter::MsolveExporter(const SudokuPreprocessor::Result& preprocessed)
+    : m_prep(preprocessed)
 {
 }
 
 std::string MsolveExporter::variablesLine() const
 {
     std::string variables;
-
-    const int totalVariables = m_sudoku.size() * m_sudoku.size();
+    const int totalVariables = static_cast<int>(m_prep.unknownCells.size());
 
     for (int i = 1; i <= totalVariables; ++i) {
         if (i > 1) {
             variables += ",";
         }
-
         variables += "x" + std::to_string(i);
     }
 
@@ -32,17 +34,30 @@ bool MsolveExporter::writeInputFile(
     std::string* errorMessage
     ) const
 {
+    if (!m_prep.consistent) {
+        if (errorMessage != nullptr) {
+            *errorMessage = "The Sudoku system is inconsistent.";
+        }
+        return false;
+    }
+
+    if (m_prep.unknownCells.empty()) {
+        if (errorMessage != nullptr) {
+            *errorMessage = "There are no unknown variables to export.";
+        }
+        return false;
+    }
+
     std::ofstream file(filePath, std::ios::out | std::ios::trunc);
 
     if (!file.is_open()) {
         if (errorMessage != nullptr) {
             *errorMessage = "Could not open the output file.";
         }
-
         return false;
     }
 
-    PolynomialModel model(m_sudoku);
+    PolynomialModel model(m_prep);
     const std::vector<std::string> equations = model.equations();
 
     file << variablesLine() << '\n';
@@ -62,11 +77,9 @@ bool MsolveExporter::writeInputFile(
         if (errorMessage != nullptr) {
             *errorMessage = "An error occurred while writing the input file.";
         }
-
         return false;
     }
 
     file.close();
-
     return true;
 }
