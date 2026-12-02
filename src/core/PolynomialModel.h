@@ -1,8 +1,8 @@
-
 #ifndef POLYNOMIALMODEL_H
 #define POLYNOMIALMODEL_H
 
 #include "Sudoku.h"
+#include "SudokuPreprocessor.h"
 
 #include <string>
 #include <vector>
@@ -11,28 +11,20 @@ class PolynomialModel
 {
 public:
     explicit PolynomialModel(const Sudoku& sudoku);
+    explicit PolynomialModel(const SudokuPreprocessor::Result& preprocessed);
 
+    int variableCount() const;
     std::vector<std::string> equations() const;
 
 private:
-    const Sudoku& m_sudoku;
+    SudokuPreprocessor::Result m_prep;
 
-    std::string variableName(int row, int col) const;
+    static std::string variableName(int varIndex);
+    static std::vector<long long> expandMonicFromRoots(const std::vector<int>& roots);
 
     std::vector<std::string> domainEquations() const;
-
-    std::vector<std::string> unitEquations(
-        const std::vector<std::pair<int, int>>& cells
-        ) const;
-
-    std::vector<std::string> clueEquations() const;
-
-    std::string elementarySymmetricPolynomial(
-        const std::vector<std::string>& variables,
-        int degree
-        ) const;
-
-    long long elementarySymmetricConstant(int degree) const;
+    std::vector<std::string> pairDifferenceEquations() const;
+    std::vector<std::string> unitSumEquations() const;
 };
 
 #endif // POLYNOMIALMODEL_H
