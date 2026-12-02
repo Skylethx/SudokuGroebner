@@ -266,7 +266,6 @@ bool MsolveParser::parseSolutions(
 
     if (realSolutions.elements.size() != 2
         || !realSolutions.elements[1].isList) {
-
         setError(errorMessage,
                  "Unexpected msolve solution collection.");
         return false;
@@ -274,28 +273,23 @@ bool MsolveParser::parseSolutions(
 
     const Node& solutionCollection = realSolutions.elements[1];
 
-    const int solutionCount = solutionCollection.elements.size();
-
-    int listCount = 0;
-
-    if (!parseInteger(realSolutions.elements[0], listCount)
-        || listCount < 0) {
-        setError(errorMessage,
-                 "Invalid number of solution lists.");
-        return false;
+    if (solutionCollection.elements.isEmpty()) {
+        return true;
     }
 
-    if (realSolutions.elements.size() != listCount + 1) {
-        setError(errorMessage,
-                 "The number of solution lists does not match the result.");
-        return false;
+    // In case the collection itself is a single encoded solution.
+    QVector<int> directSolution;
+    if (parseEncodedSolution(
+            solutionCollection,
+            expectedVariables,
+            directSolution)) {
+        solutions.push_back(directSolution);
+        return true;
     }
 
-    for (int i = 0; i < listCount; ++i) {
+    for (const Node& solutionEntry : solutionCollection.elements) {
 
-        const Node& solutionList = realSolutions.elements[i + 1];
-
-        if (!solutionList.isList) {
+        if (!solutionEntry.isList) {
             setError(errorMessage,
                      "An invalid solution list was found.");
             solutions.clear();
@@ -306,16 +300,15 @@ bool MsolveParser::parseSolutions(
 
         // A list containing coordinate pairs directly represents one solution.
         if (parseEncodedSolution(
-                solutionList,
+                solutionEntry,
                 expectedVariables,
                 singleSolution)) {
-
             solutions.push_back(singleSolution);
             continue;
         }
 
         // Otherwise, the list contains multiple solutions.
-        for (const Node& encodedSolution : solutionList.elements) {
+        for (const Node& encodedSolution : solutionEntry.elements) {
 
             QVector<int> solution;
 
@@ -323,7 +316,6 @@ bool MsolveParser::parseSolutions(
                     encodedSolution,
                     expectedVariables,
                     solution)) {
-
                 setError(errorMessage,
                          "A solution has an unexpected structure.");
                 solutions.clear();
