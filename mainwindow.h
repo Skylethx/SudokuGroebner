@@ -1,4 +1,3 @@
-
 #ifndef MAINWINDOW_H
 #define MAINWINDOW_H
 
@@ -7,6 +6,7 @@
 #include <QElapsedTimer>
 
 #include "src/core/Sudoku.h"
+#include "src/core/SudokuPreprocessor.h"
 
 class SudokuBoard;
 class MsolveRunner;
@@ -34,6 +34,8 @@ private:
     Sudoku m_sudoku;
     SudokuBoard* m_board;
     MsolveRunner* m_msolveRunner;
+
+    SudokuPreprocessor::Result m_preprocessResult;
 
     QVector<QVector<int>> m_solutions;
     int m_currentSolutionIndex = -1;
