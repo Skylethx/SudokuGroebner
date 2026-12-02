@@ -13,6 +13,8 @@ class MsolveRunner;
 class QPushButton;
 class QLabel;
 class QTimer;
+class QComboBox;
+class QVBoxLayout;
 
 QT_BEGIN_NAMESPACE
 namespace Ui {
@@ -40,6 +42,9 @@ private:
     QVector<QVector<int>> m_solutions;
     int m_currentSolutionIndex = -1;
 
+    QVBoxLayout* m_mainLayout;
+    QComboBox* m_sizeSelector;
+
     QPushButton* m_previousSolutionButton;
     QPushButton* m_nextSolutionButton;
     QLabel* m_solutionLabel;
@@ -55,6 +60,7 @@ private:
 
     QElapsedTimer m_solverElapsedTimer;
 
+    void changeBoardSize(int newSize);
     void displayCurrentSolution();
     void updateSolutionNavigation();
 
