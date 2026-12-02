@@ -15,6 +15,8 @@
 #include <QDir>
 #include <QFileInfo>
 #include <QLabel>
+#include <QPixmap>
+#include <QFrame>
 #include <QTimer>
 #include <QElapsedTimer>
 #include <QThread>
@@ -129,26 +131,44 @@ MainWindow::MainWindow(QWidget *parent)
     m_board(nullptr)
 {
     ui->setupUi(this);
-    setWindowTitle("Sudoku Gröbner Solver");
+    setWindowTitle("Sudoku Gröbner Solver — UNAL");
+    setStyleSheet(
+        "QMainWindow, QWidget#centralwidget { background-color:#11141B; color:#F1F5F9; }"
+        "QFrame#headerCard, QFrame#statusCard { background-color:#181D27; border:1px solid #262E3D; border-radius:12px; }"
+        "QComboBox { background-color:#212836; color:#F8FAFC; border:1px solid #334155; border-radius:8px; padding:6px 12px; font-weight:600; }"
+        "QComboBox:hover { border-color:#10B981; }"
+        "QPushButton { background-color:#212836; color:#E2E8F0; border:1px solid #334155; border-radius:8px; padding:9px 14px; font-weight:600; }"
+        "QPushButton:hover { background-color:#2A3344; border-color:#475569; }"
+        "QPushButton:disabled { background-color:#161A23; color:#475569; border-color:#1E2430; }"
+        "QPushButton#primarySolveBtn { background-color:#10B981; color:#052E16; border:1px solid #34D399; font-weight:800; }"
+        "QPushButton#primarySolveBtn:hover { background-color:#34D399; }"
+    );
 
     m_msolveRunner = new MsolveRunner(this);
 
     m_mainLayout = new QVBoxLayout(ui->centralwidget);
     m_mainLayout->setContentsMargins(12, 12, 12, 12);
 
-    // Barra superior con selector de tamaño
-    auto* topBarLayout = new QHBoxLayout();
-    auto* sizeLabel = new QLabel("Tamaño del tablero:");
-
+    auto* headerCard = new QFrame();
+    headerCard->setObjectName("headerCard");
+    auto* topBarLayout = new QHBoxLayout(headerCard);
+    topBarLayout->setContentsMargins(14, 10, 14, 10);
+    auto* logoLbl = new QLabel();
+    QPixmap pix(":/assets/unal_logo.png");
+    if (!pix.isNull()) logoLbl->setPixmap(pix.scaled(46, 46, Qt::KeepAspectRatio, Qt::SmoothTransformation));
+    auto* titleBox = new QVBoxLayout();
+    auto* t1 = new QLabel("Sudoku Gröbner Solver");
+    t1->setStyleSheet("font-size:18px; font-weight:800; color:#F8FAFC;");
+    auto* t2 = new QLabel("Universidad Nacional de Colombia • Álgebra Computacional");
+    t2->setStyleSheet("font-size:12px; font-weight:600; color:#34D399;");
+    titleBox->addWidget(t1); titleBox->addWidget(t2);
     m_sizeSelector = new QComboBox();
     m_sizeSelector->addItem("9×9 (Clásico)", 9);
     m_sizeSelector->addItem("4×4 (Shidoku)", 4);
-
-    topBarLayout->addWidget(sizeLabel);
+    topBarLayout->addWidget(logoLbl);
+    topBarLayout->addLayout(titleBox, 1);
     topBarLayout->addWidget(m_sizeSelector);
-    topBarLayout->addStretch();
-
-    m_mainLayout->addLayout(topBarLayout);
+    m_mainLayout->addWidget(headerCard);
 
     // Tablero inicial (9x9)
     m_board = new SudokuBoard(
@@ -160,7 +180,7 @@ MainWindow::MainWindow(QWidget *parent)
 
     auto* buttonLayout = new QHBoxLayout();
 
-    m_solveButton = new QPushButton("Resolver");
+    m_solveButton = new QPushButton("▶ Resolver"); m_solveButton->setObjectName("primarySolveBtn");
     m_generateButton = new QPushButton("Generar");
     m_validateButton = new QPushButton("Validar");
     m_clearButton = new QPushButton("Limpiar");
@@ -178,7 +198,7 @@ MainWindow::MainWindow(QWidget *parent)
     auto* statusLayout = new QHBoxLayout();
 
     m_statusLabel = new QLabel("Ready");
-    m_timeLabel = new QLabel("msolve time: —");
+    m_timeLabel = new QLabel("msolve time: —"); m_timeLabel->setStyleSheet("color:#34D399; font-weight:700;");
 
     m_statusLabel->setAlignment(Qt::AlignLeft);
     m_timeLabel->setAlignment(Qt::AlignRight);
