@@ -1,4 +1,3 @@
-
 #include "mainwindow.h"
 #include "ui_mainwindow.h"
 #include "src/ui/SudokuBoard.h"
@@ -12,17 +11,18 @@
 #include <QPushButton>
 #include <QMessageBox>
 #include <QDebug>
-#include <string>
 #include <QDir>
 #include <QFileInfo>
 #include <QLabel>
 #include <QTimer>
 #include <QElapsedTimer>
+#include <QThread>
+#include <string>
 
 MainWindow::MainWindow(QWidget *parent)
     : QMainWindow(parent),
     ui(new Ui::MainWindow),
-    m_sudoku(4),
+    m_sudoku(4), // Cambia este 4 por 9 cuando quieras probar un Sudoku 9x9
     m_board(nullptr)
 {
     ui->setupUi(this);
@@ -139,7 +139,6 @@ MainWindow::MainWindow(QWidget *parent)
                 }
             });
 
-
     connect(m_clearButton, &QPushButton::clicked,
             this, [this]() {
 
@@ -155,8 +154,6 @@ MainWindow::MainWindow(QWidget *parent)
                 updateSolutionNavigation();
             });
 
-
-
     connect(m_solveButton, &QPushButton::clicked,
             this, [this]() {
 
@@ -164,7 +161,7 @@ MainWindow::MainWindow(QWidget *parent)
                     return;
                 }
 
-                // 1. Validate the Sudoku before exporting it.
+                // 1. Validate the Sudoku before preprocessing/exporting.
                 auto conflicts =
                     SudokuValidator::getConflicts(m_sudoku);
 
@@ -207,23 +204,78 @@ MainWindow::MainWindow(QWidget *parent)
 
                 m_solverElapsedTimer.invalidate();
                 m_timeLabel->setText("msolve time: —");
-                m_statusLabel->setText("Generating polynomial system...");
+                m_statusLabel->setText("Applying logical preprocessing...");
 
                 // 4. Reset previous solutions.
                 m_solutions.clear();
                 m_currentSolutionIndex = -1;
                 updateSolutionNavigation();
 
-                // 5. Prepare input and output paths.
-                QString inputPath =
-                    QDir::current().filePath("shidoku.ms");
+                // 5. Run logical preprocessing on a copy of the board.
+                m_preprocessResult = SudokuPreprocessor::run(m_sudoku);
 
-                QString outputPath =
-                    QDir::current().filePath("shidoku-result.ms");
+                if (!m_preprocessResult.consistent) {
+                    setSolverUiLocked(false);
+                    m_statusLabel->setText("Finished: inconsistent board");
 
-                // 6. Export the polynomial system.
-                MsolveExporter exporter(m_sudoku);
+                    QMessageBox::information(
+                        this,
+                        "No solution",
+                        "The board has no valid solution "
+                        "(detected during logical preprocessing)."
+                        );
+                    return;
+                }
 
+                // 6. Capture original clues before filling any solution.
+                m_board->captureClues();
+
+                // 7. If preprocessing solved the entire board, skip msolve.
+                if (m_preprocessResult.unknownCells.empty()) {
+                    const int size = m_sudoku.size();
+                    QVector<int> fullSolution(size * size);
+
+                    for (int r = 0; r < size; ++r) {
+                        for (int c = 0; c < size; ++c) {
+                            fullSolution[r * size + c] =
+                                m_preprocessResult.reducedBoard.valueAt(r, c);
+                        }
+                    }
+
+                    m_solutions.push_back(fullSolution);
+                    m_currentSolutionIndex = 0;
+
+                    setSolverUiLocked(false);
+                    displayCurrentSolution();
+
+                    m_timeLabel->setText("msolve time: 0.000 s (preprocessed)");
+                    m_statusLabel->setText("Solved directly by logical preprocessing");
+
+                    QMessageBox::information(
+                        this,
+                        "Sudoku solved",
+                        "Sudoku solved completely during logical preprocessing.\n\n"
+                        "Only one solution exists (0 variables sent to msolve)."
+                        );
+                    return;
+                }
+
+                // 8. Export the reduced polynomial system.
+                const int remainingVars =
+                    static_cast<int>(m_preprocessResult.unknownCells.size());
+
+                m_statusLabel->setText(
+                    QString("Generating reduced polynomial system (%1 variables)...")
+                        .arg(remainingVars)
+                    );
+
+                const QString inputPath =
+                    QDir::current().filePath("sudoku.ms");
+
+                const QString outputPath =
+                    QDir::current().filePath("sudoku-result.ms");
+
+                MsolveExporter exporter(m_preprocessResult);
                 std::string error;
 
                 if (!exporter.writeInputFile(
@@ -240,15 +292,19 @@ MainWindow::MainWindow(QWidget *parent)
                     return;
                 }
 
-                // 7. Capture clues only after successful validation.
-                m_board->captureClues();
+                // 9. Execute msolve using WSL with available threads.
+                const int threads = qMax(2, QThread::idealThreadCount());
 
-                // 8. Execute msolve using WSL.
-                m_statusLabel->setText("Preparing WSL execution...");
+                m_statusLabel->setText(
+                    QString("Preparing WSL execution (%1 variables, %2 threads)...")
+                        .arg(remainingVars)
+                        .arg(threads)
+                    );
+
                 m_msolveRunner->solve(
                     inputPath,
                     outputPath,
-                    2
+                    threads
                     );
             });
 
@@ -284,16 +340,17 @@ MainWindow::MainWindow(QWidget *parent)
                     return;
                 }
 
-                QVector<QVector<int>> solutions;
+                QVector<QVector<int>> rawSolutions;
                 QString parseError;
 
                 const int size = m_sudoku.size();
-                const int expectedVariables = size * size;
+                const int expectedVariables =
+                    static_cast<int>(m_preprocessResult.unknownCells.size());
 
                 if (!MsolveParser::parseSolutions(
                         outputPath,
                         expectedVariables,
-                        solutions,
+                        rawSolutions,
                         &parseError)) {
 
                     QMessageBox::critical(
@@ -305,7 +362,7 @@ MainWindow::MainWindow(QWidget *parent)
                     return;
                 }
 
-                if (solutions.isEmpty()) {
+                if (rawSolutions.isEmpty()) {
                     m_solutions.clear();
                     m_currentSolutionIndex = -1;
                     updateSolutionNavigation();
@@ -319,10 +376,13 @@ MainWindow::MainWindow(QWidget *parent)
                     return;
                 }
 
-                // Validate all returned solutions.
-                for (const QVector<int>& solution : solutions) {
+                // Reconstruct full (size x size) boards from reduced solutions.
+                QVector<QVector<int>> fullSolutions;
+                fullSolutions.reserve(rawSolutions.size());
 
-                    if (solution.size() != expectedVariables) {
+                for (const QVector<int>& rawSolution : rawSolutions) {
+
+                    if (rawSolution.size() != expectedVariables) {
                         QMessageBox::critical(
                             this,
                             "Invalid solution",
@@ -332,7 +392,18 @@ MainWindow::MainWindow(QWidget *parent)
                         return;
                     }
 
-                    for (int value : solution) {
+                    QVector<int> fullBoard(size * size);
+
+                    for (int r = 0; r < size; ++r) {
+                        for (int c = 0; c < size; ++c) {
+                            fullBoard[r * size + c] =
+                                m_preprocessResult.reducedBoard.valueAt(r, c);
+                        }
+                    }
+
+                    for (int k = 0; k < expectedVariables; ++k) {
+                        const int value = rawSolution[k];
+
                         if (value < 1 || value > size) {
                             QMessageBox::critical(
                                 this,
@@ -341,17 +412,23 @@ MainWindow::MainWindow(QWidget *parent)
                                 );
                             return;
                         }
+
+                        const auto [row, col] = m_preprocessResult.unknownCells[k];
+                        fullBoard[row * size + col] = value;
                     }
+
+                    fullSolutions.push_back(std::move(fullBoard));
                 }
 
-                m_solutions = solutions;
+                m_solutions = std::move(fullSolutions);
                 m_currentSolutionIndex = 0;
 
                 displayCurrentSolution();
 
                 m_statusLabel->setText(
-                    QString("Finished: %1 solution(s) found")
+                    QString("Finished: %1 solution(s) found (%2 vars in msolve)")
                         .arg(m_solutions.size())
+                        .arg(expectedVariables)
                     );
 
                 QString resultMessage;
@@ -373,6 +450,7 @@ MainWindow::MainWindow(QWidget *parent)
                     resultMessage
                     );
             });
+
     connect(m_previousSolutionButton,
             &QPushButton::clicked,
             this,
@@ -392,9 +470,9 @@ MainWindow::MainWindow(QWidget *parent)
                     displayCurrentSolution();
                 }
             });
+
     resize(600, 650);
 }
-
 
 void MainWindow::displayCurrentSolution()
 {
@@ -430,7 +508,6 @@ void MainWindow::displayCurrentSolution()
 
     updateSolutionNavigation();
 }
-
 
 void MainWindow::updateSolutionNavigation()
 {
@@ -475,7 +552,6 @@ void MainWindow::setSolverUiLocked(bool locked)
         updateSolutionNavigation();
     }
 }
-
 
 void MainWindow::updateElapsedTime()
 {
