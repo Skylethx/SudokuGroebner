@@ -50,6 +50,7 @@ private:
     QLabel* m_solutionLabel;
 
     QPushButton* m_solveButton;
+    QPushButton* m_generateButton;
     QPushButton* m_validateButton;
     QPushButton* m_clearButton;
 
@@ -60,6 +61,7 @@ private:
 
     QElapsedTimer m_solverElapsedTimer;
 
+    void generateRandomPuzzle();
     void changeBoardSize(int newSize);
     void displayCurrentSolution();
     void updateSolutionNavigation();
