@@ -18,6 +18,8 @@ qt_add_executable(SudokuGroebner
     src/core/SudokuValidator.h
     src/core/PolynomialModel.cpp
     src/core/PolynomialModel.h
+    src/core/SudokuPreprocessor.h
+    src/core/SudokuPreprocessor.cpp
     src/core/MsolveExporter.cpp
     src/core/MsolveExporter.h
     src/core/MsolveRunner.cpp
