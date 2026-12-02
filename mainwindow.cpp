@@ -9,6 +9,7 @@
 #include <QVBoxLayout>
 #include <QHBoxLayout>
 #include <QPushButton>
+#include <QComboBox>
 #include <QMessageBox>
 #include <QDebug>
 #include <QDir>
@@ -22,21 +23,38 @@
 MainWindow::MainWindow(QWidget *parent)
     : QMainWindow(parent),
     ui(new Ui::MainWindow),
-    m_sudoku(4), // Cambia este 4 por 9 cuando quieras probar un Sudoku 9x9
+    m_sudoku(9),
     m_board(nullptr)
 {
     ui->setupUi(this);
+    setWindowTitle("Sudoku Gröbner Solver");
+
     m_msolveRunner = new MsolveRunner(this);
 
-    auto* mainLayout = new QVBoxLayout(ui->centralwidget);
-    mainLayout->setContentsMargins(12, 12, 12, 12);
+    m_mainLayout = new QVBoxLayout(ui->centralwidget);
+    m_mainLayout->setContentsMargins(12, 12, 12, 12);
 
+    // Barra superior con selector de tamaño
+    auto* topBarLayout = new QHBoxLayout();
+    auto* sizeLabel = new QLabel("Tamaño del tablero:");
+
+    m_sizeSelector = new QComboBox();
+    m_sizeSelector->addItem("9×9 (Clásico)", 9);
+    m_sizeSelector->addItem("4×4 (Shidoku)", 4);
+
+    topBarLayout->addWidget(sizeLabel);
+    topBarLayout->addWidget(m_sizeSelector);
+    topBarLayout->addStretch();
+
+    m_mainLayout->addLayout(topBarLayout);
+
+    // Tablero inicial (9x9)
     m_board = new SudokuBoard(
         m_sudoku,
         ui->centralwidget
         );
 
-    mainLayout->addWidget(m_board);
+    m_mainLayout->addWidget(m_board);
 
     auto* buttonLayout = new QHBoxLayout();
 
@@ -48,11 +66,11 @@ MainWindow::MainWindow(QWidget *parent)
     buttonLayout->addWidget(m_validateButton);
     buttonLayout->addWidget(m_clearButton);
 
-    mainLayout->addLayout(buttonLayout);
+    m_mainLayout->addLayout(buttonLayout);
 
     auto* solutionLayout = new QHBoxLayout();
 
-    // Execution status and elapsed time.
+    // Estado de ejecución y tiempo transcurrido
     auto* statusLayout = new QHBoxLayout();
 
     m_statusLabel = new QLabel("Ready");
@@ -64,34 +82,36 @@ MainWindow::MainWindow(QWidget *parent)
     statusLayout->addWidget(m_statusLabel, 1);
     statusLayout->addWidget(m_timeLabel);
 
-    mainLayout->addLayout(statusLayout);
+    m_mainLayout->addLayout(statusLayout);
 
-    // Timer for periodically updating the displayed elapsed time.
     m_elapsedUpdateTimer = new QTimer(this);
     m_elapsedUpdateTimer->setInterval(100);
 
     connect(m_elapsedUpdateTimer, &QTimer::timeout,
             this, &MainWindow::updateElapsedTime);
 
-    m_previousSolutionButton =
-        new QPushButton("Anterior");
+    m_previousSolutionButton = new QPushButton("Anterior");
+    m_nextSolutionButton = new QPushButton("Siguiente");
 
-    m_nextSolutionButton =
-        new QPushButton("Siguiente");
-
-    m_solutionLabel =
-        new QLabel("Sin solución calculada");
-
+    m_solutionLabel = new QLabel("Sin solución calculada");
     m_solutionLabel->setAlignment(Qt::AlignCenter);
 
     solutionLayout->addWidget(m_previousSolutionButton);
     solutionLayout->addWidget(m_solutionLabel, 1);
     solutionLayout->addWidget(m_nextSolutionButton);
 
-    mainLayout->addLayout(solutionLayout);
+    m_mainLayout->addLayout(solutionLayout);
 
     m_previousSolutionButton->setEnabled(false);
     m_nextSolutionButton->setEnabled(false);
+
+    connect(m_sizeSelector, &QComboBox::currentIndexChanged,
+            this, [this](int) {
+                const int newSize = m_sizeSelector->currentData().toInt();
+                if (newSize != m_sudoku.size()) {
+                    changeBoardSize(newSize);
+                }
+            });
 
     connect(m_msolveRunner,
             &MsolveRunner::solvingStarted,
@@ -161,7 +181,7 @@ MainWindow::MainWindow(QWidget *parent)
                     return;
                 }
 
-                // 1. Validate the Sudoku before preprocessing/exporting.
+                // 1. Validar conflictos antes de preprocesar/exportar.
                 auto conflicts =
                     SudokuValidator::getConflicts(m_sudoku);
 
@@ -179,10 +199,10 @@ MainWindow::MainWindow(QWidget *parent)
                         break;
                 }
 
-                // 2. Highlight conflicting cells.
+                // 2. Resaltar celdas en conflicto.
                 m_board->setConflicts(conflicts);
 
-                // 3. Stop execution if the board is invalid.
+                // 3. Detener ejecución si el tablero es inválido.
                 if (hasConflicts) {
                     m_solutions.clear();
                     m_currentSolutionIndex = -1;
@@ -199,19 +219,18 @@ MainWindow::MainWindow(QWidget *parent)
                     return;
                 }
 
-                // Lock the interface while preparing and solving.
                 setSolverUiLocked(true);
 
                 m_solverElapsedTimer.invalidate();
                 m_timeLabel->setText("msolve time: —");
                 m_statusLabel->setText("Applying logical preprocessing...");
 
-                // 4. Reset previous solutions.
+                // 4. Limpiar soluciones previas.
                 m_solutions.clear();
                 m_currentSolutionIndex = -1;
                 updateSolutionNavigation();
 
-                // 5. Run logical preprocessing on a copy of the board.
+                // 5. Ejecutar preprocesamiento lógico sobre una copia.
                 m_preprocessResult = SudokuPreprocessor::run(m_sudoku);
 
                 if (!m_preprocessResult.consistent) {
@@ -227,10 +246,10 @@ MainWindow::MainWindow(QWidget *parent)
                     return;
                 }
 
-                // 6. Capture original clues before filling any solution.
+                // 6. Capturar pistas originales antes de llenar soluciones.
                 m_board->captureClues();
 
-                // 7. If preprocessing solved the entire board, skip msolve.
+                // 7. Si el preprocesamiento resolvió todo el tablero, omitir msolve.
                 if (m_preprocessResult.unknownCells.empty()) {
                     const int size = m_sudoku.size();
                     QVector<int> fullSolution(size * size);
@@ -260,7 +279,7 @@ MainWindow::MainWindow(QWidget *parent)
                     return;
                 }
 
-                // 8. Export the reduced polynomial system.
+                // 8. Exportar sistema polinomial reducido.
                 const int remainingVars =
                     static_cast<int>(m_preprocessResult.unknownCells.size());
 
@@ -292,7 +311,7 @@ MainWindow::MainWindow(QWidget *parent)
                     return;
                 }
 
-                // 9. Execute msolve using WSL with available threads.
+                // 9. Ejecutar msolve usando WSL con los hilos disponibles.
                 const int threads = qMax(2, QThread::idealThreadCount());
 
                 m_statusLabel->setText(
@@ -315,11 +334,9 @@ MainWindow::MainWindow(QWidget *parent)
                    const QString& message,
                    const QString& outputPath) {
 
-                // Restore the interface.
                 m_elapsedUpdateTimer->stop();
                 setSolverUiLocked(false);
 
-                // Save the final solver time.
                 if (m_solverElapsedTimer.isValid()) {
                     updateElapsedTime();
                 } else {
@@ -376,7 +393,7 @@ MainWindow::MainWindow(QWidget *parent)
                     return;
                 }
 
-                // Reconstruct full (size x size) boards from reduced solutions.
+                // Reconstruir tableros completos (size x size) desde las soluciones reducidas.
                 QVector<QVector<int>> fullSolutions;
                 fullSolutions.reserve(rawSolutions.size());
 
@@ -471,7 +488,37 @@ MainWindow::MainWindow(QWidget *parent)
                 }
             });
 
-    resize(600, 650);
+    resize(640, 720);
+}
+
+void MainWindow::changeBoardSize(int newSize)
+{
+    if (m_msolveRunner->isRunning()) {
+        return;
+    }
+
+    m_sudoku = Sudoku(newSize);
+    m_solutions.clear();
+    m_currentSolutionIndex = -1;
+    updateSolutionNavigation();
+
+    m_statusLabel->setText("Ready");
+    m_timeLabel->setText("msolve time: —");
+
+    if (m_board != nullptr) {
+        m_mainLayout->removeWidget(m_board);
+        delete m_board;
+        m_board = nullptr;
+    }
+
+    m_board = new SudokuBoard(m_sudoku, ui->centralwidget);
+    m_mainLayout->insertWidget(1, m_board);
+
+    if (newSize == 9) {
+        resize(640, 720);
+    } else {
+        resize(540, 620);
+    }
 }
 
 void MainWindow::displayCurrentSolution()
@@ -526,12 +573,12 @@ void MainWindow::updateSolutionNavigation()
         );
 
     if (totalSolutions == 0) {
-        m_solutionLabel->setText("No solution calculated");
+        m_solutionLabel->setText("Sin solución calculada");
         return;
     }
 
     m_solutionLabel->setText(
-        QString("Solution %1 of %2")
+        QString("Solución %1 de %2")
             .arg(m_currentSolutionIndex + 1)
             .arg(totalSolutions)
         );
@@ -540,6 +587,7 @@ void MainWindow::updateSolutionNavigation()
 void MainWindow::setSolverUiLocked(bool locked)
 {
     m_board->setEnabled(!locked);
+    m_sizeSelector->setEnabled(!locked);
 
     m_solveButton->setEnabled(!locked);
     m_validateButton->setEnabled(!locked);
