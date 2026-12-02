@@ -1,3 +1,4 @@
+
 #ifndef SUDOKUBOARD_H
 #define SUDOKUBOARD_H
 
@@ -7,6 +8,7 @@
 #include "../core/Sudoku.h"
 
 class QLineEdit;
+class QResizeEvent;
 
 class SudokuBoard : public QWidget
 {
@@ -23,6 +25,12 @@ public:
 
     void captureClues();
     void clearClues();
+
+protected:
+    void resizeEvent(QResizeEvent* event) override;
+
+    bool hasHeightForWidth() const override;
+    int heightForWidth(int width) const override;
 
 private:
     Sudoku& m_sudoku;

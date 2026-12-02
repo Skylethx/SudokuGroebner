@@ -4,6 +4,7 @@
 
 #include <QMainWindow>
 #include <QVector>
+#include <QElapsedTimer>
 
 #include "src/core/Sudoku.h"
 
@@ -11,6 +12,7 @@ class SudokuBoard;
 class MsolveRunner;
 class QPushButton;
 class QLabel;
+class QTimer;
 
 QT_BEGIN_NAMESPACE
 namespace Ui {
@@ -40,8 +42,22 @@ private:
     QPushButton* m_nextSolutionButton;
     QLabel* m_solutionLabel;
 
+    QPushButton* m_solveButton;
+    QPushButton* m_validateButton;
+    QPushButton* m_clearButton;
+
+    QLabel* m_statusLabel;
+    QLabel* m_timeLabel;
+
+    QTimer* m_elapsedUpdateTimer;
+
+    QElapsedTimer m_solverElapsedTimer;
+
     void displayCurrentSolution();
     void updateSolutionNavigation();
+
+    void setSolverUiLocked(bool locked);
+    void updateElapsedTime();
 };
 
 #endif // MAINWINDOW_H

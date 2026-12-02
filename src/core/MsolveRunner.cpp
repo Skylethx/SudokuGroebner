@@ -81,6 +81,8 @@ void MsolveRunner::startSolver()
 {
     m_stage = Stage::Solve;
 
+    emit solvingStarted();
+
     m_process.start(
         "wsl.exe",
         {

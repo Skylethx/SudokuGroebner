@@ -20,6 +20,7 @@ public:
     bool isRunning() const;
 
 signals:
+    void solvingStarted();
     void finished(bool success,
                   const QString& message,
                   const QString& outputPath);

@@ -1,33 +1,50 @@
 
 #include "SudokuBoard.h"
 
-#include <QGridLayout>
 #include <QLineEdit>
 #include <QIntValidator>
+#include <QResizeEvent>
+#include <QSizePolicy>
 #include <QString>
 
+#include <algorithm>
 #include <cmath>
 
 SudokuBoard::SudokuBoard(Sudoku& sudoku, QWidget* parent)
     : QWidget(parent),
     m_sudoku(sudoku)
 {
+    QSizePolicy policy(
+        QSizePolicy::Expanding,
+        QSizePolicy::Preferred
+        );
+
+    policy.setHeightForWidth(true);
+    setSizePolicy(policy);
+
     buildGrid();
+}
+
+bool SudokuBoard::hasHeightForWidth() const
+{
+    return true;
+}
+
+int SudokuBoard::heightForWidth(int width) const
+{
+    return width;
 }
 
 void SudokuBoard::buildGrid()
 {
     const int size = m_sudoku.size();
 
-    auto* gridLayout = new QGridLayout(this);
-
-    gridLayout->setSpacing(0);
-    gridLayout->setContentsMargins(4, 4, 4, 4);
-
     m_cells.resize(size);
+
     m_conflicts.assign(
         size, std::vector<bool>(size, false)
         );
+
     m_clues.assign(
         size, std::vector<bool>(size, false)
         );
@@ -39,7 +56,8 @@ void SudokuBoard::buildGrid()
             auto* cell = new QLineEdit(this);
 
             cell->setAlignment(Qt::AlignCenter);
-            cell->setMinimumSize(42, 42);
+            cell->setMinimumSize(0, 0);
+
             cell->setMaxLength(
                 QString::number(size).length()
                 );
@@ -49,8 +67,6 @@ void SudokuBoard::buildGrid()
                 );
 
             updateCellStyle(cell, row, col, false);
-
-            gridLayout->addWidget(cell, row, col);
 
             m_cells[row][col] = cell;
 
@@ -91,6 +107,52 @@ void SudokuBoard::buildGrid()
     refresh();
 }
 
+void SudokuBoard::resizeEvent(QResizeEvent* event)
+{
+    QWidget::resizeEvent(event);
+
+    const int size = m_sudoku.size();
+
+    // Reserve a small margin around the grid.
+    const int availableWidth = width() - 8;
+    const int availableHeight = height() - 8;
+
+    // The grid is always square.
+    const int availableSide = std::max(
+        0,
+        std::min(availableWidth, availableHeight)
+        );
+
+    // Use the same integer dimension for every cell.
+    const int cellSize = availableSide / size;
+
+    const int gridSide = cellSize * size;
+
+    // Center the grid inside the widget.
+    const int offsetX = (width() - gridSide) / 2;
+    const int offsetY = (height() - gridSide) / 2;
+
+    for (int row = 0; row < size; ++row) {
+        for (int col = 0; col < size; ++col) {
+            QLineEdit* cell = m_cells[row][col];
+
+            const int x = offsetX + col * cellSize;
+            const int y = offsetY + row * cellSize;
+
+            cell->setGeometry(
+                x, y, cellSize, cellSize
+                );
+
+            updateCellStyle(
+                cell,
+                row,
+                col,
+                m_conflicts[row][col]
+                );
+        }
+    }
+}
+
 void SudokuBoard::updateCellStyle(
     QLineEdit* cell,
     int row,
@@ -116,6 +178,12 @@ void SudokuBoard::updateCellStyle(
         background = "white";
     }
 
+    const int fontSize = std::clamp(
+        cell->width() / 3,
+        10,
+        24
+        );
+
     const QString style = QString(
                               "QLineEdit {"
                               "border-top: %1px solid #333333;"
@@ -124,16 +192,18 @@ void SudokuBoard::updateCellStyle(
                               "border-right: %4px solid #333333;"
                               "background-color: %5;"
                               "color: #202020;"
-                              "font-size: 16px;"
+                              "font-size: %6px;"
                               "}"
                               "QLineEdit:focus {"
                               "background-color: #E8F0FE;"
                               "}"
-                              ).arg(top)
+                              )
+                              .arg(top)
                               .arg(left)
                               .arg(bottom)
                               .arg(right)
-                              .arg(background);
+                              .arg(background)
+                              .arg(fontSize);
 
     cell->setStyleSheet(style);
 }

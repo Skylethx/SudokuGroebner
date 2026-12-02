@@ -16,6 +16,8 @@
 #include <QDir>
 #include <QFileInfo>
 #include <QLabel>
+#include <QTimer>
+#include <QElapsedTimer>
 
 MainWindow::MainWindow(QWidget *parent)
     : QMainWindow(parent),
@@ -34,22 +36,42 @@ MainWindow::MainWindow(QWidget *parent)
         ui->centralwidget
         );
 
-    mainLayout->addWidget(m_board, 0, Qt::AlignCenter);
+    mainLayout->addWidget(m_board);
 
     auto* buttonLayout = new QHBoxLayout();
 
-    auto* validateButton = new QPushButton("Validar");
-    auto* clearButton = new QPushButton("Limpiar");
-    auto* solveButton = new QPushButton("Resolver");
+    m_validateButton = new QPushButton("Validar");
+    m_clearButton = new QPushButton("Limpiar");
+    m_solveButton = new QPushButton("Resolver");
 
-    buttonLayout->addWidget(solveButton);
-
-    buttonLayout->addWidget(validateButton);
-    buttonLayout->addWidget(clearButton);
+    buttonLayout->addWidget(m_solveButton);
+    buttonLayout->addWidget(m_validateButton);
+    buttonLayout->addWidget(m_clearButton);
 
     mainLayout->addLayout(buttonLayout);
 
     auto* solutionLayout = new QHBoxLayout();
+
+    // Execution status and elapsed time.
+    auto* statusLayout = new QHBoxLayout();
+
+    m_statusLabel = new QLabel("Ready");
+    m_timeLabel = new QLabel("msolve time: —");
+
+    m_statusLabel->setAlignment(Qt::AlignLeft);
+    m_timeLabel->setAlignment(Qt::AlignRight);
+
+    statusLayout->addWidget(m_statusLabel, 1);
+    statusLayout->addWidget(m_timeLabel);
+
+    mainLayout->addLayout(statusLayout);
+
+    // Timer for periodically updating the displayed elapsed time.
+    m_elapsedUpdateTimer = new QTimer(this);
+    m_elapsedUpdateTimer->setInterval(100);
+
+    connect(m_elapsedUpdateTimer, &QTimer::timeout,
+            this, &MainWindow::updateElapsedTime);
 
     m_previousSolutionButton =
         new QPushButton("Anterior");
@@ -71,7 +93,17 @@ MainWindow::MainWindow(QWidget *parent)
     m_previousSolutionButton->setEnabled(false);
     m_nextSolutionButton->setEnabled(false);
 
-    connect(validateButton, &QPushButton::clicked,
+    connect(m_msolveRunner,
+            &MsolveRunner::solvingStarted,
+            this,
+            [this]() {
+                m_solverElapsedTimer.start();
+
+                m_statusLabel->setText("Resolving with msolve...");
+                m_elapsedUpdateTimer->start();
+            });
+
+    connect(m_validateButton, &QPushButton::clicked,
             this, [this]() {
                 auto conflicts = SudokuValidator::getConflicts(m_sudoku);
 
@@ -108,7 +140,7 @@ MainWindow::MainWindow(QWidget *parent)
             });
 
 
-    connect(clearButton, &QPushButton::clicked,
+    connect(m_clearButton, &QPushButton::clicked,
             this, [this]() {
 
                 if (m_msolveRunner->isRunning())
@@ -124,23 +156,72 @@ MainWindow::MainWindow(QWidget *parent)
             });
 
 
-    connect(solveButton, &QPushButton::clicked,
-            this, [this]() {
 
-                m_solutions.clear();
-                m_currentSolutionIndex = -1;
-                updateSolutionNavigation();
+    connect(m_solveButton, &QPushButton::clicked,
+            this, [this]() {
 
                 if (m_msolveRunner->isRunning()) {
                     return;
                 }
 
+                // 1. Validate the Sudoku before exporting it.
+                auto conflicts =
+                    SudokuValidator::getConflicts(m_sudoku);
+
+                bool hasConflicts = false;
+
+                for (const auto& row : conflicts) {
+                    for (bool conflict : row) {
+                        if (conflict) {
+                            hasConflicts = true;
+                            break;
+                        }
+                    }
+
+                    if (hasConflicts)
+                        break;
+                }
+
+                // 2. Highlight conflicting cells.
+                m_board->setConflicts(conflicts);
+
+                // 3. Stop execution if the board is invalid.
+                if (hasConflicts) {
+                    m_solutions.clear();
+                    m_currentSolutionIndex = -1;
+                    updateSolutionNavigation();
+
+                    QMessageBox::warning(
+                        this,
+                        "Invalid Sudoku",
+                        "The board contains conflicts.\n\n"
+                        "Please correct the highlighted cells "
+                        "before solving."
+                        );
+
+                    return;
+                }
+
+                // Lock the interface while preparing and solving.
+                setSolverUiLocked(true);
+
+                m_solverElapsedTimer.invalidate();
+                m_timeLabel->setText("msolve time: —");
+                m_statusLabel->setText("Generating polynomial system...");
+
+                // 4. Reset previous solutions.
+                m_solutions.clear();
+                m_currentSolutionIndex = -1;
+                updateSolutionNavigation();
+
+                // 5. Prepare input and output paths.
                 QString inputPath =
                     QDir::current().filePath("shidoku.ms");
 
                 QString outputPath =
                     QDir::current().filePath("shidoku-result.ms");
 
+                // 6. Export the polynomial system.
                 MsolveExporter exporter(m_sudoku);
 
                 std::string error;
@@ -154,10 +235,16 @@ MainWindow::MainWindow(QWidget *parent)
                         QString::fromStdString(error)
                         );
 
+                    setSolverUiLocked(false);
+                    m_statusLabel->setText("Export failed");
                     return;
                 }
 
+                // 7. Capture clues only after successful validation.
                 m_board->captureClues();
+
+                // 8. Execute msolve using WSL.
+                m_statusLabel->setText("Preparing WSL execution...");
                 m_msolveRunner->solve(
                     inputPath,
                     outputPath,
@@ -171,6 +258,22 @@ MainWindow::MainWindow(QWidget *parent)
             [this](bool success,
                    const QString& message,
                    const QString& outputPath) {
+
+                // Restore the interface.
+                m_elapsedUpdateTimer->stop();
+                setSolverUiLocked(false);
+
+                // Save the final solver time.
+                if (m_solverElapsedTimer.isValid()) {
+                    updateElapsedTime();
+                } else {
+                    m_timeLabel->setText("msolve time: not started");
+                }
+
+                m_statusLabel->setText(
+                    success ? "msolve finished; processing results..."
+                            : "Execution failed"
+                    );
 
                 if (!success) {
                     QMessageBox::critical(
@@ -198,6 +301,7 @@ MainWindow::MainWindow(QWidget *parent)
                         "Result parsing error",
                         parseError
                         );
+                    m_statusLabel->setText("Result parsing failed");
                     return;
                 }
 
@@ -211,6 +315,7 @@ MainWindow::MainWindow(QWidget *parent)
                         "No solution",
                         "msolve did not find any real solutions."
                         );
+                    m_statusLabel->setText("Finished: no solutions found");
                     return;
                 }
 
@@ -223,6 +328,7 @@ MainWindow::MainWindow(QWidget *parent)
                             "Invalid solution",
                             "The solver returned a solution with an unexpected number of variables."
                             );
+                        m_statusLabel->setText("Invalid solver result");
                         return;
                     }
 
@@ -242,6 +348,11 @@ MainWindow::MainWindow(QWidget *parent)
                 m_currentSolutionIndex = 0;
 
                 displayCurrentSolution();
+
+                m_statusLabel->setText(
+                    QString("Finished: %1 solution(s) found")
+                        .arg(m_solutions.size())
+                    );
 
                 QString resultMessage;
 
@@ -346,6 +457,40 @@ void MainWindow::updateSolutionNavigation()
         QString("Solution %1 of %2")
             .arg(m_currentSolutionIndex + 1)
             .arg(totalSolutions)
+        );
+}
+
+void MainWindow::setSolverUiLocked(bool locked)
+{
+    m_board->setEnabled(!locked);
+
+    m_solveButton->setEnabled(!locked);
+    m_validateButton->setEnabled(!locked);
+    m_clearButton->setEnabled(!locked);
+
+    m_previousSolutionButton->setEnabled(false);
+    m_nextSolutionButton->setEnabled(false);
+
+    if (!locked) {
+        updateSolutionNavigation();
+    }
+}
+
+
+void MainWindow::updateElapsedTime()
+{
+    if (!m_solverElapsedTimer.isValid())
+        return;
+
+    const qint64 elapsedMilliseconds =
+        m_solverElapsedTimer.elapsed();
+
+    const double elapsedSeconds =
+        elapsedMilliseconds / 1000.0;
+
+    m_timeLabel->setText(
+        QString("msolve time: %1 s")
+            .arg(elapsedSeconds, 0, 'f', 3)
         );
 }
 
