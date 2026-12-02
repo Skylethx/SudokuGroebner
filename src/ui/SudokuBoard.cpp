@@ -1,4 +1,3 @@
-
 #include "SudokuBoard.h"
 
 #include <QLineEdit>
@@ -113,22 +112,17 @@ void SudokuBoard::resizeEvent(QResizeEvent* event)
 
     const int size = m_sudoku.size();
 
-    // Reserve a small margin around the grid.
-    const int availableWidth = width() - 8;
-    const int availableHeight = height() - 8;
+    const int availableWidth = width() - 12;
+    const int availableHeight = height() - 12;
 
-    // The grid is always square.
     const int availableSide = std::max(
         0,
         std::min(availableWidth, availableHeight)
         );
 
-    // Use the same integer dimension for every cell.
     const int cellSize = availableSide / size;
-
     const int gridSide = cellSize * size;
 
-    // Center the grid inside the widget.
     const int offsetX = (width() - gridSide) / 2;
     const int offsetY = (height() - gridSide) / 2;
 
@@ -139,9 +133,7 @@ void SudokuBoard::resizeEvent(QResizeEvent* event)
             const int x = offsetX + col * cellSize;
             const int y = offsetY + row * cellSize;
 
-            cell->setGeometry(
-                x, y, cellSize, cellSize
-                );
+            cell->setGeometry(x, y, cellSize, cellSize);
 
             updateCellStyle(
                 cell,
@@ -153,59 +145,29 @@ void SudokuBoard::resizeEvent(QResizeEvent* event)
     }
 }
 
-void SudokuBoard::updateCellStyle(
-    QLineEdit* cell,
-    int row,
-    int col,
-    bool hasConflict)
+void SudokuBoard::updateCellStyle(QLineEdit* cell, int row, int col, bool hasConflict)
 {
-    const int blockSize = static_cast<int>(
-        std::sqrt(m_sudoku.size())
-        );
+    const int size = m_sudoku.size();
+    const int b = static_cast<int>(std::sqrt(size));
+    const int t = (row == 0) ? 3 : ((row % b == 0) ? 2 : 1);
+    const int l = (col == 0) ? 3 : ((col % b == 0) ? 2 : 1);
+    const int bt = (row == size - 1) ? 3 : (((row + 1) % b == 0) ? 2 : 1);
+    const int r = (col == size - 1) ? 3 : (((col + 1) % b == 0) ? 2 : 1);
+    const QString tc = (row % b == 0) ? "#10B981" : "#2A3241";
+    const QString lc = (col % b == 0) ? "#10B981" : "#2A3241";
+    const QString bc = ((row + 1) % b == 0) ? "#10B981" : "#2A3241";
+    const QString rc = ((col + 1) % b == 0) ? "#10B981" : "#2A3241";
 
-    const int top = (row % blockSize == 0) ? 2 : 1;
-    const int left = (col % blockSize == 0) ? 2 : 1;
-    const int bottom = ((row + 1) % blockSize == 0) ? 2 : 1;
-    const int right = ((col + 1) % blockSize == 0) ? 2 : 1;
+    QString bg = hasConflict ? "#451A24" : (m_clues[row][col] ? "#232A38" : "#161A22");
+    QString fg = hasConflict ? "#FDA4AF" : (m_clues[row][col] ? "#F8FAFC" : "#34D399");
+    QString fw = m_clues[row][col] || hasConflict ? "700" : "600";
+    const int fs = std::clamp(cell->width() / 3, 11, 25);
 
-    QString background;
-
-    if (hasConflict) {
-        background = "#FFD6D6";
-    } else if (m_clues[row][col]) {
-        background = "#DCEBFF";
-    } else {
-        background = "white";
-    }
-
-    const int fontSize = std::clamp(
-        cell->width() / 3,
-        10,
-        24
-        );
-
-    const QString style = QString(
-                              "QLineEdit {"
-                              "border-top: %1px solid #333333;"
-                              "border-left: %2px solid #333333;"
-                              "border-bottom: %3px solid #333333;"
-                              "border-right: %4px solid #333333;"
-                              "background-color: %5;"
-                              "color: #202020;"
-                              "font-size: %6px;"
-                              "}"
-                              "QLineEdit:focus {"
-                              "background-color: #E8F0FE;"
-                              "}"
-                              )
-                              .arg(top)
-                              .arg(left)
-                              .arg(bottom)
-                              .arg(right)
-                              .arg(background)
-                              .arg(fontSize);
-
-    cell->setStyleSheet(style);
+    cell->setStyleSheet(QString(
+        "QLineEdit { border-top:%1px solid %2; border-left:%3px solid %4; border-bottom:%5px solid %6; border-right:%7px solid %8;"
+        " background-color:%9; color:%10; font-size:%11px; font-weight:%12; selection-background-color:#10B981; }"
+        "QLineEdit:focus { background-color:#1E293B; border:2px solid #34D399; }"
+    ).arg(t).arg(tc).arg(l).arg(lc).arg(bt).arg(bc).arg(r).arg(rc).arg(bg).arg(fg).arg(fs).arg(fw));
 }
 
 void SudokuBoard::setConflicts(

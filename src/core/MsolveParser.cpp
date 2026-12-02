@@ -138,23 +138,39 @@ bool parseInteger(const Node& node, int& value)
     return ok;
 }
 
+#include <cmath>
+bool parseDyadicOrInt(const Node& node, double& outValue)
+{
+    if (node.isList) return false;
+    const QString text = node.value.trimmed();
+    const qsizetype slashPos = text.indexOf("/");
+    if (slashPos == -1) {
+        bool ok = false;
+        long long val = text.toLongLong(&ok);
+        if (!ok) return false;
+        outValue = static_cast<double>(val);
+        return true;
+    }
+    const QString numStr = text.left(slashPos).trimmed();
+    const QString denStr = text.mid(slashPos + 1).trimmed();
+    if (!denStr.startsWith("2^")) return false;
+    bool okNum = false, okExp = false;
+    double num = numStr.toDouble(&okNum);
+    int exp = denStr.mid(2).toInt(&okExp);
+    if (!okNum || !okExp) return false;
+    outValue = std::ldexp(num, -exp);
+    return true;
+}
+
 bool parseCoordinate(const Node& node, int& value)
 {
-    if (!node.isList || node.elements.size() != 2)
-        return false;
-
-    int lower = 0;
-    int upper = 0;
-
-    if (!parseInteger(node.elements[0], lower)
-        || !parseInteger(node.elements[1], upper)) {
-        return false;
-    }
-
-    if (lower != upper)
-        return false;
-
-    value = lower;
+    if (!node.isList || node.elements.size() != 2) return false;
+    double lower = 0.0, upper = 0.0;
+    if (!parseDyadicOrInt(node.elements[0], lower) || !parseDyadicOrInt(node.elements[1], upper)) return false;
+    const double mid = 0.5 * (lower + upper);
+    const long long rounded = std::llround(mid);
+    if (std::abs(mid - static_cast<double>(rounded)) > 1e-3) return false;
+    value = static_cast<int>(rounded);
     return true;
 }
 
