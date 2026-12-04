@@ -14,10 +14,9 @@ MsolveExporter::MsolveExporter(const SudokuPreprocessor::Result& preprocessed)
 {
 }
 
-std::string MsolveExporter::variablesLine() const
+std::string MsolveExporter::variablesLine(int totalVariables)
 {
     std::string variables;
-    const int totalVariables = static_cast<int>(m_prep.unknownCells.size());
 
     for (int i = 1; i <= totalVariables; ++i) {
         if (i > 1) {
@@ -32,7 +31,7 @@ std::string MsolveExporter::variablesLine() const
 bool MsolveExporter::writeInputFile(
     const std::string& filePath,
     std::string* errorMessage
-    ) const
+) const
 {
     if (!m_prep.consistent) {
         if (errorMessage != nullptr) {
@@ -48,6 +47,17 @@ bool MsolveExporter::writeInputFile(
         return false;
     }
 
+    PolynomialModel model(m_prep);
+    const int totalVariables = model.variableCount();
+    const std::vector<std::string> equations = model.equations();
+
+    if (totalVariables <= 0 || equations.empty()) {
+        if (errorMessage != nullptr) {
+            *errorMessage = "The polynomial model generated no variables.";
+        }
+        return false;
+    }
+
     std::ofstream file(filePath, std::ios::out | std::ios::trunc);
 
     if (!file.is_open()) {
@@ -57,10 +67,7 @@ bool MsolveExporter::writeInputFile(
         return false;
     }
 
-    PolynomialModel model(m_prep);
-    const std::vector<std::string> equations = model.equations();
-
-    file << variablesLine() << '\n';
+    file << variablesLine(totalVariables) << '\n';
     file << "0" << '\n';
 
     for (std::size_t i = 0; i < equations.size(); ++i) {
