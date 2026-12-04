@@ -15,12 +15,12 @@ public:
     bool writeInputFile(
         const std::string& filePath,
         std::string* errorMessage = nullptr
-        ) const;
+    ) const;
 
 private:
     SudokuPreprocessor::Result m_prep;
 
-    std::string variablesLine() const;
+    static std::string variablesLine(int totalVariables);
 };
 
 #endif // MSOLVEEXPORTER_H
