@@ -7,6 +7,7 @@
 
 #include "src/core/Sudoku.h"
 #include "src/core/SudokuPreprocessor.h"
+#include "src/core/PolynomialModel.h"
 
 class SudokuBoard;
 class MsolveRunner;
@@ -38,6 +39,7 @@ private:
     MsolveRunner* m_msolveRunner;
 
     SudokuPreprocessor::Result m_preprocessResult;
+    PolynomialModel m_polynomialModel{Sudoku(1)};
 
     QVector<QVector<int>> m_solutions;
     int m_currentSolutionIndex = -1;
@@ -58,7 +60,6 @@ private:
     QLabel* m_timeLabel;
 
     QTimer* m_elapsedUpdateTimer;
-
     QElapsedTimer m_solverElapsedTimer;
 
     void generateRandomPuzzle();
