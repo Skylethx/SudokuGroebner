@@ -46,6 +46,8 @@ private:
 
     QVBoxLayout* m_mainLayout;
     QComboBox* m_sizeSelector;
+    QComboBox* m_presetSelector;
+    QPushButton* m_importJsonButton;
 
     QPushButton* m_previousSolutionButton;
     QPushButton* m_nextSolutionButton;
@@ -62,6 +64,9 @@ private:
     QTimer* m_elapsedUpdateTimer;
     QElapsedTimer m_solverElapsedTimer;
 
+    void loadBoardData(const QVector<int>& flatCells, int boardSize, const QString& sourceLabel);
+    void loadPresetPuzzle(int presetIndex);
+    void importJsonPuzzle();
     void generateRandomPuzzle();
     void changeBoardSize(int newSize);
     void displayCurrentSolution();
