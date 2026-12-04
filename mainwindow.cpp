@@ -313,7 +313,7 @@ MainWindow::MainWindow(QWidget *parent)
 
     m_presetSelector = new QComboBox();
     m_presetSelector->addItem("Casos de prueba (Seleccionar)...", 0);
-    m_presetSelector->addItem("9×9 • AI Escargot (Arto Inkala - Difícil)", 1);
+    m_presetSelector->addItem("9×9 • Difícil (26 pistas - Motor msolve)", 1);
     m_presetSelector->addItem("9×9 • Clásico Estándar (30 pistas)", 2);
     m_presetSelector->addItem("9×9 • Múltiples soluciones (4 soluciones)", 3);
     m_presetSelector->addItem("4×4 • Shidoku (4 soluciones)", 4);
@@ -791,18 +791,18 @@ void MainWindow::loadPresetPuzzle(int presetIndex)
     }
 
     if (presetIndex == 1) {
-        const QVector<int> aiEscargot = {
-            1, 0, 0,  0, 0, 7,  0, 9, 0,
-            0, 3, 0,  0, 2, 0,  0, 0, 8,
-            0, 0, 9,  6, 0, 0,  5, 0, 0,
-            0, 0, 5,  3, 0, 0,  9, 0, 0,
-            0, 1, 0,  0, 8, 0,  0, 0, 2,
-            6, 0, 0,  0, 0, 4,  0, 0, 0,
-            3, 0, 0,  0, 0, 0,  0, 1, 0,
-            0, 4, 0,  0, 0, 0,  0, 0, 7,
-            0, 0, 7,  0, 0, 0,  3, 0, 0
+        const QVector<int> hard9x9 = {
+            0, 0, 0,  0, 7, 0,  0, 0, 0,
+            6, 0, 0,  1, 9, 5,  0, 0, 0,
+            0, 9, 8,  0, 0, 0,  0, 6, 0,
+            8, 0, 0,  0, 6, 0,  0, 0, 3,
+            4, 0, 0,  8, 0, 3,  0, 0, 1,
+            7, 0, 0,  0, 2, 0,  0, 0, 6,
+            0, 6, 0,  0, 0, 0,  2, 8, 0,
+            0, 0, 0,  4, 1, 9,  0, 0, 5,
+            0, 0, 0,  0, 8, 0,  0, 0, 0
         };
-        loadBoardData(aiEscargot, 9, "Loaded AI Escargot");
+        loadBoardData(hard9x9, 9, "Loaded Hard 9×9 (26 clues)");
     } else if (presetIndex == 2) {
         const QVector<int> classic = {
             5, 3, 0,  0, 7, 0,  0, 0, 0,
