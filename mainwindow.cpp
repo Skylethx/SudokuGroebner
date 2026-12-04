@@ -11,6 +11,13 @@
 #include <QPushButton>
 #include <QComboBox>
 #include <QMessageBox>
+#include <QFileDialog>
+#include <QFile>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QJsonArray>
+#include <QJsonValue>
+#include <QJsonParseError>
 #include <QDir>
 #include <QFileInfo>
 #include <QLabel>
@@ -118,6 +125,135 @@ Sudoku buildRandomSolvableSudoku(int size)
     return board;
 }
 
+bool parseFlatGridFromString(const QString& text, QVector<int>& outCells, int& outSize)
+{
+    QString cleaned;
+    cleaned.reserve(text.size());
+    for (QChar ch : text) {
+        if (ch.isDigit()) {
+            cleaned.append(ch);
+        } else if (ch == '.') {
+            cleaned.append('0');
+        }
+    }
+
+    if (cleaned.size() == 81) {
+        outSize = 9;
+    } else if (cleaned.size() == 16) {
+        outSize = 4;
+    } else {
+        return false;
+    }
+
+    outCells.clear();
+    outCells.reserve(cleaned.size());
+    for (QChar ch : cleaned) {
+        const int val = ch.digitValue();
+        if (val < 0 || val > outSize) {
+            return false;
+        }
+        outCells.push_back(val);
+    }
+    return true;
+}
+
+bool parseGridFromJsonValue(const QJsonValue& rootVal, QVector<int>& outCells, int& outSize, QString& error)
+{
+    if (rootVal.isString()) {
+        if (parseFlatGridFromString(rootVal.toString(), outCells, outSize)) {
+            return true;
+        }
+        error = "La cadena JSON debe tener exactamente 16 (4x4) o 81 (9x9) dígitos.";
+        return false;
+    }
+
+    if (rootVal.isObject()) {
+        const QJsonObject obj = rootVal.toObject();
+        const QStringList candidateKeys = {"board", "grid", "puzzle", "sudoku", "cells"};
+        for (const QString& key : candidateKeys) {
+            if (obj.contains(key)) {
+                return parseGridFromJsonValue(obj.value(key), outCells, outSize, error);
+            }
+        }
+        error = "El objeto JSON debe incluir una clave 'board', 'grid' o 'puzzle'.";
+        return false;
+    }
+
+    if (!rootVal.isArray()) {
+        error = "Formato JSON no soportado. Usa una matriz 2D o un objeto con 'board'.";
+        return false;
+    }
+
+    const QJsonArray arr = rootVal.toArray();
+    if (arr.isEmpty()) {
+        error = "El arreglo JSON está vacío.";
+        return false;
+    }
+
+    if (arr.first().isArray()) {
+        const int rows = arr.size();
+        if (rows != 4 && rows != 9) {
+            error = QString("Tamaño de tablero no soportado (%1x%1). Solo se admite 4x4 o 9x9.").arg(rows);
+            return false;
+        }
+
+        outSize = rows;
+        outCells.clear();
+        outCells.reserve(rows * rows);
+
+        for (int r = 0; r < rows; ++r) {
+            if (!arr[r].isArray()) {
+                error = QString("La fila %1 no es un arreglo válido.").arg(r + 1);
+                return false;
+            }
+            const QJsonArray rowArr = arr[r].toArray();
+            if (rowArr.size() != rows) {
+                error = QString("La fila %1 tiene %2 columnas (se esperaban %3).")
+                            .arg(r + 1)
+                            .arg(rowArr.size())
+                            .arg(rows);
+                return false;
+            }
+            for (int c = 0; c < rows; ++c) {
+                if (!rowArr[c].isDouble()) {
+                    error = QString("Valor no numérico en fila %1, columna %2.").arg(r + 1).arg(c + 1);
+                    return false;
+                }
+                const int val = rowArr[c].toInt(-1);
+                if (val < 0 || val > rows) {
+                    error = QString("Valor fuera de rango (%1) en fila %2, columna %3.")
+                                .arg(val).arg(r + 1).arg(c + 1);
+                    return false;
+                }
+                outCells.push_back(val);
+            }
+        }
+        return true;
+    }
+
+    if (arr.size() == 16 || arr.size() == 81) {
+        outSize = (arr.size() == 81) ? 9 : 4;
+        outCells.clear();
+        outCells.reserve(arr.size());
+        for (int i = 0; i < arr.size(); ++i) {
+            if (!arr[i].isDouble()) {
+                error = QString("Elemento no numérico en la posición %1.").arg(i);
+                return false;
+            }
+            const int val = arr[i].toInt(-1);
+            if (val < 0 || val > outSize) {
+                error = QString("Valor fuera de rango (%1) en la posición %2.").arg(val).arg(i);
+                return false;
+            }
+            outCells.push_back(val);
+        }
+        return true;
+    }
+
+    error = "El arreglo JSON debe ser de 4x4 (16 celdas) o 9x9 (81 celdas).";
+    return false;
+}
+
 } // namespace
 
 MainWindow::MainWindow(QWidget *parent)
@@ -172,6 +308,21 @@ MainWindow::MainWindow(QWidget *parent)
     topBarLayout->addLayout(titleBox, 1);
     topBarLayout->addWidget(m_sizeSelector);
     m_mainLayout->addWidget(headerCard);
+
+    auto* dataBarLayout = new QHBoxLayout();
+
+    m_presetSelector = new QComboBox();
+    m_presetSelector->addItem("Casos de prueba (Seleccionar)...", 0);
+    m_presetSelector->addItem("9×9 • AI Escargot (Arto Inkala - Difícil)", 1);
+    m_presetSelector->addItem("9×9 • Clásico Estándar (30 pistas)", 2);
+    m_presetSelector->addItem("9×9 • Múltiples soluciones (4 soluciones)", 3);
+    m_presetSelector->addItem("4×4 • Shidoku (4 soluciones)", 4);
+
+    m_importJsonButton = new QPushButton("Importar JSON");
+
+    dataBarLayout->addWidget(m_presetSelector, 1);
+    dataBarLayout->addWidget(m_importJsonButton);
+    m_mainLayout->addLayout(dataBarLayout);
 
     m_board = new SudokuBoard(m_sudoku, ui->centralwidget);
     m_mainLayout->addWidget(m_board);
@@ -236,6 +387,17 @@ MainWindow::MainWindow(QWidget *parent)
                 }
             });
 
+    connect(m_presetSelector, &QComboBox::currentIndexChanged,
+            this, [this](int idx) {
+                const int presetId = m_presetSelector->itemData(idx).toInt();
+                if (presetId > 0) {
+                    loadPresetPuzzle(presetId);
+                }
+            });
+
+    connect(m_importJsonButton, &QPushButton::clicked,
+            this, &MainWindow::importJsonPuzzle);
+
     connect(m_generateButton, &QPushButton::clicked,
             this, &MainWindow::generateRandomPuzzle);
 
@@ -293,6 +455,10 @@ MainWindow::MainWindow(QWidget *parent)
                 m_solutions.clear();
                 m_currentSolutionIndex = -1;
                 updateSolutionNavigation();
+
+                m_presetSelector->blockSignals(true);
+                m_presetSelector->setCurrentIndex(0);
+                m_presetSelector->blockSignals(false);
 
                 m_statusLabel->setText("Ready");
                 m_timeLabel->setText("msolve time: —");
@@ -562,7 +728,177 @@ MainWindow::MainWindow(QWidget *parent)
                 }
             });
 
-    resize(640, 720);
+    resize(640, 760);
+}
+
+void MainWindow::loadBoardData(const QVector<int>& flatCells, int boardSize, const QString& sourceLabel)
+{
+    if (m_msolveRunner->isRunning() || flatCells.size() != boardSize * boardSize) {
+        return;
+    }
+
+    if (m_sudoku.size() != boardSize) {
+        m_sizeSelector->blockSignals(true);
+        const int sizeIdx = m_sizeSelector->findData(boardSize);
+        if (sizeIdx >= 0) {
+            m_sizeSelector->setCurrentIndex(sizeIdx);
+        }
+        m_sizeSelector->blockSignals(false);
+        changeBoardSize(boardSize);
+    }
+
+    m_solutions.clear();
+    m_currentSolutionIndex = -1;
+    updateSolutionNavigation();
+
+    m_board->clearClues();
+    m_board->setConflicts({});
+
+    int clueCount = 0;
+    for (int r = 0; r < boardSize; ++r) {
+        for (int c = 0; c < boardSize; ++c) {
+            const int val = flatCells[r * boardSize + c];
+            m_sudoku.setValue(r, c, val);
+            if (val != 0) {
+                ++clueCount;
+            }
+        }
+    }
+
+    m_board->refresh();
+    m_board->captureClues();
+
+    const auto conflicts = SudokuValidator::getConflicts(m_sudoku);
+    m_board->setConflicts(conflicts);
+
+    const auto previewPrep = SudokuPreprocessor::run(m_sudoku);
+    const PolynomialModel previewModel(previewPrep);
+
+    m_timeLabel->setText("msolve time: —");
+    m_statusLabel->setText(
+        QString("%1 (%2 clues, %3 open cells, %4 binary vars)")
+            .arg(sourceLabel)
+            .arg(clueCount)
+            .arg(previewPrep.unknownCells.size())
+            .arg(previewModel.variableCount())
+    );
+}
+
+void MainWindow::loadPresetPuzzle(int presetIndex)
+{
+    if (m_msolveRunner->isRunning()) {
+        return;
+    }
+
+    if (presetIndex == 1) {
+        const QVector<int> aiEscargot = {
+            1, 0, 0,  0, 0, 7,  0, 9, 0,
+            0, 3, 0,  0, 2, 0,  0, 0, 8,
+            0, 0, 9,  6, 0, 0,  5, 0, 0,
+            0, 0, 5,  3, 0, 0,  9, 0, 0,
+            0, 1, 0,  0, 8, 0,  0, 0, 2,
+            6, 0, 0,  0, 0, 4,  0, 0, 0,
+            3, 0, 0,  0, 0, 0,  0, 1, 0,
+            0, 4, 0,  0, 0, 0,  0, 0, 7,
+            0, 0, 7,  0, 0, 0,  3, 0, 0
+        };
+        loadBoardData(aiEscargot, 9, "Loaded AI Escargot");
+    } else if (presetIndex == 2) {
+        const QVector<int> classic = {
+            5, 3, 0,  0, 7, 0,  0, 0, 0,
+            6, 0, 0,  1, 9, 5,  0, 0, 0,
+            0, 9, 8,  0, 0, 0,  0, 6, 0,
+            8, 0, 0,  0, 6, 0,  0, 0, 3,
+            4, 0, 0,  8, 0, 3,  0, 0, 1,
+            7, 0, 0,  0, 2, 0,  0, 0, 6,
+            0, 6, 0,  0, 0, 0,  2, 8, 0,
+            0, 0, 0,  4, 1, 9,  0, 0, 5,
+            0, 0, 0,  0, 8, 0,  0, 7, 9
+        };
+        loadBoardData(classic, 9, "Loaded Classic 9×9");
+    } else if (presetIndex == 3) {
+        const QVector<int> multi9x9 = {
+            5, 3, 0,  6, 7, 8,  9, 0, 2,
+            6, 7, 2,  1, 9, 5,  3, 4, 8,
+            1, 0, 8,  3, 4, 2,  5, 6, 0,
+            8, 5, 9,  0, 6, 1,  4, 2, 3,
+            4, 2, 6,  8, 0, 3,  7, 9, 1,
+            7, 1, 3,  9, 2, 0,  8, 5, 6,
+            9, 6, 0,  5, 3, 7,  2, 0, 4,
+            2, 0, 7,  4, 1, 9,  6, 3, 0,
+            3, 4, 5,  2, 8, 6,  1, 7, 9
+        };
+        loadBoardData(multi9x9, 9, "Loaded Multi-Solution 9×9");
+    } else if (presetIndex == 4) {
+        const QVector<int> shidoku = {
+            1, 2, 0, 0,
+            3, 4, 0, 0,
+            0, 0, 1, 2,
+            0, 0, 3, 4
+        };
+        loadBoardData(shidoku, 4, "Loaded Shidoku 4×4");
+    }
+}
+
+void MainWindow::importJsonPuzzle()
+{
+    if (m_msolveRunner->isRunning()) {
+        return;
+    }
+
+    const QString filePath = QFileDialog::getOpenFileName(
+        this,
+        "Importar Sudoku desde JSON",
+        QDir::currentPath(),
+        "Archivos JSON (*.json);;Todos los archivos (*.*)"
+    );
+
+    if (filePath.isEmpty()) {
+        return;
+    }
+
+    QFile file(filePath);
+    if (!file.open(QIODevice::ReadOnly | QIODevice::Text)) {
+        QMessageBox::critical(this, "Error al abrir archivo", "No se pudo abrir el archivo JSON seleccionado.");
+        return;
+    }
+
+    QJsonParseError jsonError;
+    const QJsonDocument doc = QJsonDocument::fromJson(file.readAll(), &jsonError);
+    if (jsonError.error != QJsonParseError::NoError || doc.isNull()) {
+        QMessageBox::critical(
+            this,
+            "JSON inválido",
+            QString("Error de sintaxis en el JSON: %1").arg(jsonError.errorString())
+        );
+        return;
+    }
+
+    QJsonValue rootValue;
+    if (doc.isObject()) {
+        rootValue = doc.object();
+    } else if (doc.isArray()) {
+        rootValue = doc.array();
+    } else {
+        QMessageBox::critical(this, "JSON inválido", "El archivo JSON no contiene un objeto ni un arreglo válido.");
+        return;
+    }
+
+    QVector<int> cells;
+    int boardSize = 0;
+    QString parseError;
+
+    if (!parseGridFromJsonValue(rootValue, cells, boardSize, parseError)) {
+        QMessageBox::critical(this, "Formato JSON no válido", parseError);
+        return;
+    }
+
+    m_presetSelector->blockSignals(true);
+    m_presetSelector->setCurrentIndex(0);
+    m_presetSelector->blockSignals(false);
+
+    const QString fileName = QFileInfo(filePath).fileName();
+    loadBoardData(cells, boardSize, QString("Imported %1").arg(fileName));
 }
 
 void MainWindow::generateRandomPuzzle()
@@ -574,38 +910,18 @@ void MainWindow::generateRandomPuzzle()
     const int size = m_sudoku.size();
     const Sudoku generated = buildRandomSolvableSudoku(size);
 
-    m_solutions.clear();
-    m_currentSolutionIndex = -1;
-    updateSolutionNavigation();
-
-    m_board->clearClues();
-    m_board->setConflicts({});
-
-    int clueCount = 0;
+    QVector<int> flat(size * size);
     for (int r = 0; r < size; ++r) {
         for (int c = 0; c < size; ++c) {
-            const int val = generated.valueAt(r, c);
-            m_sudoku.setValue(r, c, val);
-            if (val != 0) {
-                ++clueCount;
-            }
+            flat[r * size + c] = generated.valueAt(r, c);
         }
     }
 
-    m_board->refresh();
-    m_board->captureClues();
+    m_presetSelector->blockSignals(true);
+    m_presetSelector->setCurrentIndex(0);
+    m_presetSelector->blockSignals(false);
 
-    const auto previewPrep = SudokuPreprocessor::run(m_sudoku);
-    const PolynomialModel previewModel(previewPrep);
-
-    m_timeLabel->setText("msolve time: —");
-    m_statusLabel->setText(
-        QString("Generated %1×%1 puzzle (%2 clues, %3 open cells, %4 binary vars)")
-            .arg(size)
-            .arg(clueCount)
-            .arg(previewPrep.unknownCells.size())
-            .arg(previewModel.variableCount())
-    );
+    loadBoardData(flat, size, QString("Generated %1×%1 puzzle").arg(size));
 }
 
 void MainWindow::changeBoardSize(int newSize)
@@ -629,12 +945,12 @@ void MainWindow::changeBoardSize(int newSize)
     }
 
     m_board = new SudokuBoard(m_sudoku, ui->centralwidget);
-    m_mainLayout->insertWidget(1, m_board);
+    m_mainLayout->insertWidget(2, m_board);
 
     if (newSize == 9) {
-        resize(640, 720);
+        resize(640, 760);
     } else {
-        resize(540, 620);
+        resize(540, 660);
     }
 }
 
@@ -693,6 +1009,8 @@ void MainWindow::setSolverUiLocked(bool locked)
 {
     m_board->setEnabled(!locked);
     m_sizeSelector->setEnabled(!locked);
+    m_presetSelector->setEnabled(!locked);
+    m_importJsonButton->setEnabled(!locked);
 
     m_solveButton->setEnabled(!locked);
     m_generateButton->setEnabled(!locked);
