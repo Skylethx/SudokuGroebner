@@ -1,5 +1,21 @@
 #include "MsolveRunner.h"
+#include <QDir>
 #include <QFileInfo>
+#include <QtGlobal>
+
+namespace {
+
+QString toWslPath(const QString& windowsPath)
+{
+    const QString normalized = QDir::fromNativeSeparators(windowsPath);
+    if (normalized.size() >= 3 && normalized[1] == ':' && normalized[2] == '/') {
+        const QChar drive = normalized[0].toLower();
+        return QString("/mnt/%1%2").arg(drive, normalized.mid(2));
+    }
+    return normalized;
+}
+
+} // namespace
 
 MsolveRunner::MsolveRunner(QObject* parent) : QObject(parent)
 {
@@ -18,8 +34,8 @@ void MsolveRunner::solve(const QString& inputPath, const QString& outputPath, in
 
     m_inputPath = QFileInfo(inputPath).absoluteFilePath();
     m_outputPath = QFileInfo(outputPath).absoluteFilePath();
-    m_linuxInputPath = m_inputPath;
-    m_linuxOutputPath = m_outputPath;
+    convertInputPath();
+    convertOutputPath();
     m_standardOutput.clear();
     m_standardError.clear();
     m_threads = threads > 0 ? threads : 2;
@@ -27,14 +43,41 @@ void MsolveRunner::solve(const QString& inputPath, const QString& outputPath, in
     startSolver();
 }
 
-void MsolveRunner::convertInputPath() {}
-void MsolveRunner::convertOutputPath() {}
+void MsolveRunner::convertInputPath()
+{
+#ifdef Q_OS_WIN
+    m_linuxInputPath = toWslPath(m_inputPath);
+#else
+    m_linuxInputPath = m_inputPath;
+#endif
+}
+
+void MsolveRunner::convertOutputPath()
+{
+#ifdef Q_OS_WIN
+    m_linuxOutputPath = toWslPath(m_outputPath);
+#else
+    m_linuxOutputPath = m_outputPath;
+#endif
+}
 
 void MsolveRunner::startSolver()
 {
     m_stage = Stage::Solve;
     emit solvingStarted();
 
+#ifdef Q_OS_WIN
+    m_process.start(
+        "wsl",
+        {
+            "msolve",
+            "-f", m_linuxInputPath,
+            "-o", m_linuxOutputPath,
+            "-t", QString::number(m_threads),
+            "-v", "1"
+        }
+    );
+#else
     m_process.start(
         "msolve",
         {
@@ -44,6 +87,7 @@ void MsolveRunner::startSolver()
             "-v", "1"
         }
     );
+#endif
 }
 
 void MsolveRunner::handleProcessFinished(int exitCode, QProcess::ExitStatus exitStatus)

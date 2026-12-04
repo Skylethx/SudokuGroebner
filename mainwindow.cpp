@@ -95,8 +95,8 @@ Sudoku buildRandomSolvableSudoku(int size)
     }
     std::shuffle(coords.begin(), coords.end(), rng);
 
-    const int maxOpenCells = (size == 9) ? 38 : 8;
-    const int minClues = (size == 9) ? 24 : 4;
+    const int maxOpenCells = (size == 9) ? 24 : 8;
+    const int minClues = (size == 9) ? 25 : 4;
     int currentClues = size * size;
 
     for (const auto& [r, c] : coords) {

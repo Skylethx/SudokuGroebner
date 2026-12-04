@@ -95,12 +95,6 @@ std::vector<std::string> PolynomialModel::cellEquations() const
         }
         sumEq << "-1";
         result.push_back(sumEq.str());
-
-        for (std::size_t a = 0; a < vars.size(); ++a) {
-            for (std::size_t b = a + 1; b < vars.size(); ++b) {
-                result.push_back(variableName(vars[a]) + "*" + variableName(vars[b]));
-            }
-        }
     }
 
     return result;
@@ -148,12 +142,6 @@ std::vector<std::string> PolynomialModel::unitEquations() const
             }
             sumEq << "-1";
             result.push_back(sumEq.str());
-
-            for (std::size_t a = 0; a < vars.size(); ++a) {
-                for (std::size_t b = a + 1; b < vars.size(); ++b) {
-                    result.push_back(variableName(vars[a]) + "*" + variableName(vars[b]));
-                }
-            }
         }
     };
 
